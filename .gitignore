@@ -1,4 +1,6 @@
-output/ 
-*.exe 
-*.o 
-*.out 
+```bash
+output/
+*.exe
+*.out
+*.o
+*.ppm
