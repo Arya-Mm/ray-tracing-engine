@@ -2,12 +2,12 @@
 #include <fstream>
 #include <cmath>
 #include <vector>
+#include <algorithm>
 using namespace std;
 
 // ================= VECTOR =================
 struct Vec3 {
     float x,y,z;
-
     Vec3(float x=0,float y=0,float z=0):x(x),y(y),z(z){}
 
     Vec3 operator+(const Vec3& v)const{return Vec3(x+v.x,y+v.y,z+v.z);}
@@ -98,40 +98,84 @@ struct Plane: Object {
     }
 };
 
+// ================= BVH =================
+struct BVHNode{
+    Object* obj;
+    BVHNode* left;
+    BVHNode* right;
+};
+
+BVHNode* buildBVH(vector<Object*>& objs){
+    if(objs.size()==1){
+        return new BVHNode{objs[0],nullptr,nullptr};
+    }
+
+    sort(objs.begin(), objs.end(), [](Object* a, Object* b){
+        Sphere* sa = dynamic_cast<Sphere*>(a);
+        Sphere* sb = dynamic_cast<Sphere*>(b);
+        return sa->center.x < sb->center.x;
+    });
+
+    int mid = objs.size()/2;
+
+    vector<Object*> left(objs.begin(),objs.begin()+mid);
+    vector<Object*> right(objs.begin()+mid,objs.end());
+
+    return new BVHNode{
+        nullptr,
+        buildBVH(left),
+        buildBVH(right)
+    };
+}
+
+bool intersectBVH(BVHNode* node,const Ray& ray,float& t,Object*& hit,Vec3& normal){
+    if(!node) return false;
+
+    if(node->obj){
+        return node->obj->intersect(ray,t,normal);
+    }
+
+    float t1=1e9,t2=1e9;
+    Vec3 n1,n2;
+    Object* h1=nullptr;
+    Object* h2=nullptr;
+
+    bool left = intersectBVH(node->left,ray,t1,h1,n1);
+    bool right = intersectBVH(node->right,ray,t2,h2,n2);
+
+    if(left && (!right || t1<t2)){
+        t=t1; hit=h1; normal=n1; return true;
+    }
+    if(right){
+        t=t2; hit=h2; normal=n2; return true;
+    }
+
+    return false;
+}
+
 // ================= GLOBAL =================
 vector<Object*> objects;
 vector<Light> lights;
+BVHNode* root;
 
 // ================= TRACE =================
 Vec3 trace(const Ray& ray,int depth){
     if(depth>3) return Vec3(0,0,0);
 
-    float minT = 1e9;
-    Object* hitObj = nullptr;
+    float t;
+    Object* hitObj=nullptr;
     Vec3 normal;
 
-    // find nearest hit
-    for(auto obj:objects){
-        float t;
-        Vec3 n;
-        if(obj->intersect(ray,t,n) && t<minT){
-            minT=t;
-            hitObj=obj;
-            normal=n;
-        }
-    }
+    if(!intersectBVH(root,ray,t,hitObj,normal))
+        return Vec3(0.2,0.7,1);
 
-    if(!hitObj) return Vec3(0.2,0.7,1); // sky
-
-    Vec3 hit = ray.origin + ray.dir*minT;
+    Vec3 hit = ray.origin + ray.dir*t;
 
     Vec3 finalColor(0,0,0);
 
-    // ================= LIGHTING =================
     for(auto& light:lights){
         Vec3 lightDir = (light.pos-hit).normalize();
 
-        // soft shadow
         float shadowFactor = 0;
         int samples = 4;
 
@@ -146,9 +190,8 @@ Vec3 trace(const Ray& ray,int depth){
 
             bool blocked=false;
             for(auto obj:objects){
-                float t;
-                Vec3 n;
-                if(obj->intersect(shadowRay,t,n)){
+                float tt; Vec3 nn;
+                if(obj->intersect(shadowRay,tt,nn)){
                     blocked=true;
                     break;
                 }
@@ -164,7 +207,6 @@ Vec3 trace(const Ray& ray,int depth){
         finalColor = finalColor + hitObj->color * diff * shadowFactor * light.intensity;
     }
 
-    // ================= REFLECTION =================
     Vec3 reflectDir = ray.dir - normal*2*ray.dir.dot(normal);
     Vec3 reflectColor = trace(Ray(hit+normal*0.001,reflectDir.normalize()),depth+1);
 
@@ -173,7 +215,7 @@ Vec3 trace(const Ray& ray,int depth){
 
 // ================= MAIN =================
 int main(){
-    int width=600, height=400;
+    int width=800, height=600;
 
     ofstream img("output.ppm");
     img<<"P3\n"<<width<<" "<<height<<"\n255\n";
@@ -186,6 +228,8 @@ int main(){
 
     lights.push_back(Light(Vec3(5,5,-5),1.0));
     lights.push_back(Light(Vec3(-5,3,-3),0.7));
+
+    root = buildBVH(objects);
 
     Vec3 cam(0,0,0);
 

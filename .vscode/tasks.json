@@ -1,0 +1,24 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build viewer",
+      "type": "shell",
+      "command": "g++",
+      "args": [
+        "gpu/viewer.cpp",
+        "-IC:/Users/Arya/Downloads/glfw-3.4.bin.WIN64/glfw-3.4.bin.WIN64/include",
+        "-LC:/Users/Arya/Downloads/glfw-3.4.bin.WIN64/glfw-3.4.bin.WIN64/lib-mingw-w64",
+        "-lglfw3",
+        "-lopengl32",
+        "-lgdi32",
+        "-o",
+        "viewer"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    }
+  ]
+}
